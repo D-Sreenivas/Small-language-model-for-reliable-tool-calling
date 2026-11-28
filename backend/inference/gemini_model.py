@@ -10,12 +10,19 @@ from utils.logger import logger
 
 class GeminiBackend(BaseModelBackend):
     """
-    Inference backend leveraging Google's Gemini models (e.g. Gemini 3.8 Flash / Gemini 2.5/2.0 Flash)
-    via google-genai or google-generativeai SDK, with graceful fallback.
+    Inference backend leveraging Google's Gemini models (Gemini 3.8 Flash)
+    via google-genai or google-generativeai SDK, with automatic multi-model fallback.
     """
 
-    def __init__(self, model_name: str = "gemini-2.5-flash", api_key: Optional[str] = None):
-        self.model_name = model_name
+    CANDIDATE_MODELS = [
+        "gemini-3.8-flash",
+        "gemini-2.5-flash",
+        "gemini-2.0-flash",
+        "gemini-1.5-flash"
+    ]
+
+    def __init__(self, model_name: str = "gemini-3.8-flash", api_key: Optional[str] = None):
+        self.model_name = model_name.strip()
         self.api_key = api_key or settings.GEMINI_API_KEY or os.environ.get("GEMINI_API_KEY", "")
         self.client = None
         self._init_client()
@@ -27,7 +34,6 @@ class GeminiBackend(BaseModelBackend):
             return
 
         try:
-            # Try new google-genai SDK first
             from google import genai
             self.client = genai.Client(api_key=self.api_key)
             self._sdk_type = "genai"
@@ -37,7 +43,6 @@ class GeminiBackend(BaseModelBackend):
             pass
 
         try:
-            # Try google-generativeai SDK
             import google.generativeai as genai_legacy
             genai_legacy.configure(api_key=self.api_key)
             self.client = genai_legacy.GenerativeModel(self.model_name)
@@ -65,40 +70,50 @@ class GeminiBackend(BaseModelBackend):
         )
 
         if not self.client:
-            # Fallback simulated response if API key is not configured or offline
             from backend.inference.mock_model import MockInferenceBackend
             raw, _ = MockInferenceBackend().generate_tool_call(query, tools_schema)
             latency = (time.perf_counter() - start) * 1000.0
             return raw, latency
 
-        try:
-            if getattr(self, "_sdk_type", "") == "genai":
-                response = self.client.models.generate_content(
-                    model=self.model_name,
-                    contents=f"{system_instruction}\n\nUser Query: {query}",
-                    config={
-                        "temperature": temperature,
-                        "response_mime_type": "application/json"
-                    }
-                )
-                raw_text = response.text.strip()
-            else:
-                prompt = f"{system_instruction}\n\nUser Query: {query}"
-                response = self.client.generate_content(
-                    prompt,
-                    generation_config={"temperature": temperature}
-                )
-                raw_text = response.text.strip()
+        # Try gemini-3.8-flash first, then candidate fallbacks if 503/404 occurs
+        models_to_try = [self.model_name] + [m for m in self.CANDIDATE_MODELS if m != self.model_name]
+        
+        for candidate in models_to_try:
+            try:
+                if getattr(self, "_sdk_type", "") == "genai":
+                    response = self.client.models.generate_content(
+                        model=candidate,
+                        contents=f"{system_instruction}\n\nUser Query: {query}",
+                        config={
+                            "temperature": temperature,
+                            "response_mime_type": "application/json"
+                        }
+                    )
+                    raw_text = response.text.strip()
+                else:
+                    prompt = f"{system_instruction}\n\nUser Query: {query}"
+                    response = self.client.generate_content(
+                        prompt,
+                        generation_config={"temperature": temperature}
+                    )
+                    raw_text = response.text.strip()
 
-            latency_ms = (time.perf_counter() - start) * 1000.0
-            return raw_text, latency_ms
+                latency_ms = (time.perf_counter() - start) * 1000.0
+                return raw_text, latency_ms
 
-        except Exception as e:
-            logger.error(f"Gemini API generation error: {e}. Falling back to rule-based engine.")
-            from backend.inference.mock_model import MockInferenceBackend
-            raw, _ = MockInferenceBackend().generate_tool_call(query, tools_schema)
-            latency_ms = (time.perf_counter() - start) * 1000.0
-            return raw, latency_ms
+            except Exception as e:
+                err_str = str(e)
+                logger.warning(f"Model '{candidate}' encounter: {err_str[:120]}. Trying alternative...")
+                if any(k in err_str for k in ["503", "demand", "404", "not found"]):
+                    continue
+                break
+
+        # Fallback to local rule engine if cloud endpoints are temporarily congested
+        logger.warning("All Gemini endpoints congested or unavailable. Activating resilient local rule engine fallback.")
+        from backend.inference.mock_model import MockInferenceBackend
+        raw, _ = MockInferenceBackend().generate_tool_call(query, tools_schema)
+        latency_ms = (time.perf_counter() - start) * 1000.0
+        return raw, latency_ms
 
     def get_info(self) -> Dict[str, Any]:
         has_key = bool(self.api_key and self.api_key not in ["your_gemini_api_key_here", "mock_key"])

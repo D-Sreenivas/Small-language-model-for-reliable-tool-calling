@@ -6,14 +6,18 @@ import time
 
 def render(api_url: str):
     st.markdown('<div class="main-header">🎯 Tool Calling Interactive Playground</div>', unsafe_allow_html=True)
-    st.markdown('<div class="sub-header">Convert natural language instructions to schema-compliant function calls using <b>Gemini 3.8 Flash</b> and execute safely.</div>', unsafe_allow_html=True)
+    st.markdown('<div class="sub-header">Convert natural language instructions to schema-compliant function calls and execute safely.</div>', unsafe_allow_html=True)
 
-    # Gemini Key Status Indicator in Playground
-    with st.expander("🔑 Gemini Configuration & API Key Status", expanded=False):
-        st.write("You can configure your `GEMINI_API_KEY` either in your `.env` file or provide a session override below:")
-        session_key = st.text_input("Session Gemini API Key (optional override)", type="password", placeholder="AIzaSy...")
-        if session_key:
-            st.success("Session API Key provided for requests.")
+    # API Status Banner
+    try:
+        m_info = requests.get(f"{api_url}/model/info", timeout=3).json()
+        active_model = m_info.get("model_name", "gemini-3.8-flash")
+        backend_name = m_info.get("backend", "gemini")
+        has_key = m_info.get("api_key_configured", False)
+        
+        st.info(f"**Engine Active:** `{backend_name}` ({active_model}) | **API Key:** {'Configured (.env)' if has_key else 'Fallback Mode'}")
+    except Exception:
+        st.warning("Could not connect to FastAPI backend on port 8000. Make sure `python run.py` is running.")
 
     # Sample Presets
     presets = {
@@ -30,20 +34,20 @@ def render(api_url: str):
     selected_preset = st.selectbox("Preset Query Examples", list(presets.keys()))
     default_text = presets[selected_preset] if selected_preset != "Select a sample prompt..." else ""
 
-    user_query = st.text_area("User Natural Language Query", value=default_text, height=100, placeholder="e.g. Can you convert 125 meters to feet?")
+    user_query = st.text_area("User Natural Language Query", value=default_text, height=100, placeholder="e.g. What is 458 multiplied by 32?")
     
-    col1, col2, col3 = st.columns([1, 1, 2])
+    col1, col2 = st.columns(2)
     with col1:
         execute_now = st.checkbox("Execute Tool Immediately", value=True)
     with col2:
-        use_all_tools = st.checkbox("Expose All Registered Tools", value=True)
+        st.caption("Validates arguments against JSON Schema before sandboxed execution.")
 
-    if st.button("Generate & Validate Tool Call", type="primary"):
+    if st.button("Generate & Validate Tool Call", type="primary", use_container_width=True):
         if not user_query.strip():
-            st.warning("Please provide a natural language query.")
+            st.warning("Please provide a query or select a preset example.")
             return
 
-        with st.spinner("Executing Tool Calling via Gemini 3.8 Flash..."):
+        with st.spinner("Processing Tool Calling & Schema Validation..."):
             try:
                 payload = {
                     "query": user_query,
@@ -52,7 +56,7 @@ def render(api_url: str):
                 resp = requests.post(f"{api_url}/predict", json=payload, timeout=30)
                 
                 if resp.status_code != 200:
-                    st.error(f"Backend returned error code {resp.status_code}: {resp.text}")
+                    st.error(f"Backend returned error {resp.status_code}: {resp.text}")
                     return
                     
                 data = resp.json()
@@ -78,7 +82,7 @@ def render(api_url: str):
                     if data.get("tool_call"):
                         st.json(data["tool_call"])
                     else:
-                        st.code(data["raw_output"], language="json")
+                        st.code(data.get("raw_output", ""), language="json")
 
                     if data.get("validation_error"):
                         st.error(f"Validation Failure: {data['validation_error']}")
@@ -93,7 +97,7 @@ def render(api_url: str):
                         else:
                             st.error(f"Execution Error: {res.get('error_message')}")
                     else:
-                        st.info("Tool execution was not requested or validation failed.")
+                        st.info("Execution skipped or not requested.")
 
             except Exception as e:
                 st.error(f"Failed to communicate with API server: {e}")
