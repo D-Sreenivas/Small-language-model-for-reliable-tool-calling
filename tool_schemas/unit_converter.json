@@ -10,16 +10,37 @@
       },
       "from_unit": {
         "type": "string",
-        "enum": ["celsius", "fahrenheit", "meters", "feet", "kilograms", "pounds", "kilometers", "miles"],
+        "enum": [
+          "celsius",
+          "fahrenheit",
+          "meters",
+          "feet",
+          "kilograms",
+          "pounds",
+          "kilometers",
+          "miles"
+        ],
         "description": "Source unit."
       },
       "to_unit": {
         "type": "string",
-        "enum": ["celsius", "fahrenheit", "meters", "feet", "kilograms", "pounds", "kilometers", "miles"],
+        "enum": [
+          "celsius",
+          "fahrenheit",
+          "meters",
+          "feet",
+          "kilograms",
+          "pounds",
+          "kilometers",
+          "miles"
+        ],
         "description": "Destination unit."
       }
     },
-    "required": ["value", "from_unit", "to_unit"]
+    "required": [
+      "value",
+      "from_unit",
+      "to_unit"
+    ]
   }
 }
-
