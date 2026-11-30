@@ -46,10 +46,9 @@ def render(api_url: str):
             "Domain": r.get("domain")
         } for r in records])
         
-        st.dataframe(df, use_container_width=True, height=350)
+        st.dataframe(df, width=None, height=350)
         
         st.subheader("Tool Call Distribution")
         st.bar_chart(df["Tool"].value_counts())
     else:
         st.info("No records in this split.")
-

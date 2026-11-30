@@ -28,7 +28,6 @@ def render(api_url: str):
     if loss_history:
         df = pd.DataFrame(loss_history)
         fig = px.line(df, x="step", y="loss", title="SFT Training Loss Curve (Qwen2.5-1.5B LoRA)", markers=True)
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width=None)
 
     st.json(history.get("config", {}))
-

@@ -37,7 +37,7 @@ def render(api_url: str):
         if lat_data:
             df_lat = pd.DataFrame(lat_data)
             fig = px.histogram(df_lat, x="latency_ms", nbins=20, title="Inference Latency Distribution")
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width=None)
 
     with col2:
         st.subheader("Latency Key Percentiles")
@@ -47,4 +47,3 @@ def render(api_url: str):
         - **P95 Latency:** {summary.get('p95_latency_ms', 0.0):.2f} ms
         - **Target TTFT:** < 200 ms (Observed: {summary.get('avg_latency_ms', 0.0):.2f} ms)
         """)
-
